@@ -16,20 +16,19 @@ function home(){
     const data=groupRows[name]?.state;
     const history=[...(data?.weights||[])].sort((a,b)=>a.date.localeCompare(b.date));
     const last=history.at(-1)?.kg||data?.profile?.weight;
-    let remaining=7;
+    const cycles=data?.cycles||[];
+    const active=cycles.find(c=>c.id===data?.current&&!c.completedAt)||cycles.find(c=>!c.completedAt);
     const recipes=[...RECIPES,...(data?.custom||[])];
     const label=id=>esc(data?.overrides?.[id]?.name||recipes.find(r=>r.id===id)?.name||'');
     const meals=[];
-    for(const c of data?.cycles||[]){
-      if(c.completedAt||!remaining)continue;
-      const count=Math.min(remaining,c.days||3),start=8-remaining,end=start+count-1;
-      meals.push(`<div class="group-period"><strong>${start===end?'Den '+start:'Dny '+start+'–'+end}</strong><dl class="week-meals">${[['Snídaně',c.breakfast],['Oběd',c.l],['Svačiny',c.snacks],['Večeře',c.d]].filter(([,v])=>v&&(!Array.isArray(v)||v.length)).map(([k,v])=>'<dt>'+k+'</dt><dd>'+[].concat(v).map(label).join(', ')+'</dd>').join('')}</dl></div>`);
-      remaining-=count;
+    if(active){
+      const c=active;
+      meals.push(`<div class="group-period"><strong>Aktuální cyklus ${cycles.indexOf(c)+1} · ${c.days||3} ${dayWord(c.days||3)}</strong><dl class="week-meals">${[['Snídaně',c.breakfast],['Oběd',c.l],['Svačiny',c.snacks],['Večeře',c.d]].filter(([,v])=>v&&(!Array.isArray(v)||v.length)).map(([k,v])=>'<dt>'+k+'</dt><dd>'+[].concat(v).map(label).join(', ')+'</dd>').join('')}</dl></div>`);
     }
     const graph=history.length?chart(history,[],data.target.goal):'<p class="muted">Graf se zobrazí po prvním měření.</p>';
-    return `<article class="card"><div class="row spread"><h2>${name}</h2><button ${!loaded?'disabled':''} onclick="enterMember('${name}')">Otevřít profil</button></div><h3>${last?esc(last)+' kg':'Váha zatím nezadaná'}</h3>${graph}${meals.join('')||'<p class="muted">Jídelníček zatím není sdílený.</p>'}</article>`;
+    return `<article class="card"><div class="row spread"><h2>${name}</h2><button ${!loaded?'disabled':''} onclick="enterMember('${name}')">Otevřít profil</button></div><h3>${last?esc(last)+' kg':'Váha zatím nezadaná'}</h3>${graph}${meals.join('')||'<p class="muted">Žádný aktivní cyklus.</p>'}</article>`;
   }).join('');
-  document.getElementById('main').innerHTML=`<h1>Společný přehled</h1><p class="muted">Jídelníčky na sedm dní podle cyklů a vývoj váhy.</p><p role="status">${esc(groupMessage)}</p><section class="group-grid">${cards}</section>`;
+  document.getElementById('main').innerHTML=`<h1>Společný přehled</h1><p class="muted">Aktuální cyklus a vývoj váhy každého z vás.</p><p role="status">${esc(groupMessage)}</p><section class="group-grid">${cards}</section>`;
 }
 async function refreshGroup(){
   if(profileName)return;
