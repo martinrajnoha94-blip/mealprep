@@ -41,7 +41,13 @@ async function enterMember(name){
   profileName=name;
   let record=groupRows[name]?.state;
   if(!record&&name==='Martin'&&localStorage.getItem(KEY)&&confirm('Přenést původní jídelníček a váhu z tohoto telefonu do sdíleného profilu Martin?'))record=JSON.parse(localStorage.getItem(KEY));
-  S=structuredClone(record||defaults);normalize();
+  S=structuredClone(record||defaults);
+  if(!record&&name!=='Martin'){
+    S.cycles=[];
+    S.current=null;
+    S.week=Array(7).fill('out');
+  }
+  normalize();
   if(!record)for(const c of S.cycles)planCycle(c);
   S.page='cycle';render();
   if(!groupRows[name])save();
