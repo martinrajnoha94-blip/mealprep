@@ -39,7 +39,64 @@ function planCycle(c){delete c.servings;let cand=all().filter(r=>!isMain(r)&&r.c
 function normalize(){S.profile=S.profile||null;S.includeBreakfast=typeof S.includeBreakfast==='boolean'?S.includeBreakfast:!!S.cycles.find(c=>c.id===S.current)?.breakfast;S.pantry={};S.packages={};if(!S.goalMigrationV2){if(S.target?.goal===80)S.target.goal=97;S.goalMigrationV2=true}S.length=clampDays(S.length);S.week=Array.isArray(S.week)&&S.week.length===7?S.week:structuredClone(defaults.week);S.weekChecks=S.weekChecks||{};for(let c of S.cycles)c.days=clampDays(c.days||S.length)}function clampDays(v){return Math.max(1,Math.min(14,Math.round(Number(v)||3)))}normalize();function save(){try{localStorage.setItem(KEY,JSON.stringify(S));storageOK=true}catch(e){storageOK=false}}function all(){return [...RECIPES,...S.custom].map(r=>S.overrides[r.id]?{...r,...S.overrides[r.id],img:S.overrides[r.id].img||r.img}:r)}function get(id){return all().find(r=>r.id===id)}function isBreakfast(r){return r.cat==='Snídaně'||['quark','applequark','coconut','oats','skyr','shake','eggs','bakedquark'].includes(r.id)}function isMain(r){return !['Dezerty','Svačiny','Snídaně'].includes(r.cat)}function n(x){return Math.round(x)}function num(x){return Number(x)||0}function fmt(x){return n(x).toLocaleString('cs-CZ')}function esc(x){return String(x??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}function total(ings){let p=0,c=0,f=0;for(let [id,g] of Object.entries(ings)){let d=FOOD[id];if(!d)continue;p+=d[2]*g/100;c+=d[3]*g/100;f+=d[4]*g/100}return {p,c,f,k:p*4+c*4+f*9}}function sum(list){return list.reduce((a,b)=>({p:a.p+b.p,c:a.c+b.c,f:a.f+b.f,k:a.k+b.k}),{p:0,c:0,f:0,k:0})}function scale(a,q){return Object.fromEntries(Object.entries(a).map(([k,v])=>[k,v*q]))}function cv(){return S.cycles.find(c=>c.id===S.current)||S.cycles[0]}function entries(c){return [...(c.breakfast?[[c.breakfast,c.breakfastQty||1]]:[]),[c.l,c.qty?.[0]||1],...c.snacks.map(id=>[id,1]),[c.d,c.qty?.[1]||1]].filter(([id])=>get(id))}function packSolutions(k,wanted){let sizes=WHOLE_PACKS[k]||[],limit=Math.ceil(wanted)+Math.max(...sizes,0);if(!sizes.length)return[];let gcd=(a,b)=>b?gcd(b,a%b):a,unit=sizes.reduce(gcd),cap=Math.ceil(limit/unit),arr=Array(cap+1);arr[0]=[];for(let i=1;i<=cap;i++){for(let size of sizes){let j=i-size/unit;if(j<0||!arr[j])continue;let cand=[...arr[j],size];if(!arr[i]||cand.length<arr[i].length)arr[i]=cand}}return arr.flatMap((p,i)=>p&&i>0?[{grams:i*unit,packs:p}]:[])}
 function baseRows(c,days=c.days){return [...(c.breakfast?[['breakfast',c.breakfast,c.breakfastQty||1]]:[]),['l',c.l,c.qty?.[0]||1],...c.snacks.map((id,i)=>['snack:'+i,id,1]),['d',c.d,c.qty?.[1]||1]].filter(([,id])=>get(id)).map(([slot,id,q])=>({slot,id,ings:Object.fromEntries(Object.entries(get(id).ings).map(([k,g])=>[k,Math.max(1,Math.round(g*(k==='whey'?1:q)*days))/days]))}))}
 function rowMacros(rows){return sum(rows.map(r=>total(r.ings)))}
-function plannedRows(c,days=c.days){days=clampDays(days);if(c.completedAt&&c.frozenRows&&days===c.days)return c.frozenRows;if(c.servings)return c.servings;let rows=baseRows(c,days),initial=rowMacros(rows),baseCost=loss(initial);let keys=Object.keys(WHOLE_PACKS).filter(k=>rows.some(r=>r.ings[k]>0));for(let k of keys){let affected=rows.filter(r=>r.ings[k]>0),g=affected.reduce((a,r)=>a+Math.round(r.ings[k]*days),0);if(!g)continue;let original=affected.map(r=>Math.round(r.ings[k]*days)),limit=k==='che'||k==='par'?1.85:1.40,lower=k==='che'||k==='par'?.60:.72;let options=packSolutions(k,g).filter(x=>x.grams>=g*lower&&x.grams<=g*limit+1);let best=null;for(let {grams,packs} of options){let left=grams,alloc=original.map((v,i)=>{let n=i===original.length-1?left:Math.round(grams*v/g);left-=n;return n});if(alloc.some((n,i)=>n<=0||(k==='che'&&n/days>Math.max(50,original[i]/days))||(k==='par'&&n/days>Math.max(35,original[i]/days))))continue;affected.forEach((r,i)=>r.ings[k]=alloc[i]/days);let m=rowMacros(rows),lc=loss(m),calOK=Math.abs(m.k-S.target.k)<=Math.max(140,Math.abs(initial.k-S.target.k)+75),proteinOK=Math.abs(m.p-S.target.p)<=Math.max(18,Math.abs(initial.p-S.target.p)+8);let score=Math.abs(grams-g)/Math.max(g,1)+.26*lc+packs.length*.012;if(calOK&&proteinOK&&lc<=baseCost+1.15&&(!best||score<best.score))best={alloc,score};affected.forEach((r,i)=>r.ings[k]=original[i]/days)}if(best)affected.forEach((r,i)=>r.ings[k]=best.alloc[i]/days)}return rows}
+function balanceDailyRows(rows,days){
+  const keys=['k','p','c','f'];
+  const adjustable=rows.filter(row=>!row.slot.startsWith('snack:'));
+  const fixed=rowMacros(rows.filter(row=>row.slot.startsWith('snack:')));
+  const available=rowMacros(adjustable);
+  const target=S.target;
+  const factor=Math.min(1,...keys.filter(key=>available[key]>0).map(key=>Math.max(0,target[key]-fixed[key])/available[key]));
+  if(factor>=1)return rows;
+  const ingredients=[];
+  for(const row of adjustable){
+    for(const [id,grams] of Object.entries(row.ings)){
+      row.ings[id]=Math.floor(grams*factor*days+1e-8)/days;
+      ingredients.push({row,id,limit:Math.ceil(grams*1.5*days)/days,unit:total({[id]:1})});
+    }
+  }
+  let current=rowMacros(rows);
+  // Adjust ingredient proportions before enforcing the caps again.
+  const weights={k:1/210**2,p:1/22**2,c:1/45**2,f:1/22**2};
+  for(let pass=0;pass<16;pass++){
+    let changed=false;
+    for(const {row,id,limit,unit} of ingredients){
+      const slope=keys.reduce((v,k)=>v+weights[k]*unit[k]*(target[k]-current[k]),0);
+      const curvature=keys.reduce((v,k)=>v+weights[k]*unit[k]**2,0);
+      if(!curvature)continue;
+      const before=row.ings[id];
+      const after=Math.max(Math.min(before,limit*.25),Math.min(limit,before+slope/curvature));
+      const delta=Math.round(after*days)/days-before;
+      if(Math.abs(delta)<1e-8)continue;
+      row.ings[id]+=delta;
+      current=sum([current,scale(unit,delta)]);
+      changed=true;
+    }
+    if(!changed)break;
+  }
+  const fitted=rowMacros(adjustable);
+  const correction=Math.min(1,...keys.filter(k=>fitted[k]>0).map(k=>Math.max(0,target[k]-fixed[k])/fitted[k]));
+  for(const {row,id} of ingredients)row.ings[id]=Math.floor(row.ings[id]*correction*days+1e-8)/days;
+  current=rowMacros(rows);
+  // Fill remaining headroom with existing ingredients, in whole grams per batch.
+  for(let pass=0;pass<ingredients.length;pass++){
+    let best=null, gain=0;
+    for(const item of ingredients){
+      const {row,id,limit,unit}=item;
+      const space=keys.filter(k=>unit[k]>0).map(k=>(target[k]-current[k])/unit[k]);
+      if(!space.length)continue;
+      const grams=Math.floor(Math.min(limit-row.ings[id],...space)*days+1e-8)/days;
+      if(grams<=0)continue;
+      const next=sum([current,scale(unit,grams)]);
+      const improvement=loss(current)-loss(next);
+      if(improvement>gain){gain=improvement;best={item,grams,next}}
+    }
+    if(!best)break;
+    best.item.row.ings[best.item.id]+=best.grams;
+    current=best.next;
+  }
+  return rows;
+}
+function plannedRows(c,days=c.days){days=clampDays(days);if(c.completedAt&&c.frozenRows&&days===c.days)return c.frozenRows;let rows=baseRows(c,days),initial=rowMacros(rows),baseCost=loss(initial);let keys=Object.keys(WHOLE_PACKS).filter(k=>rows.some(r=>r.ings[k]>0));for(let k of keys){let affected=rows.filter(r=>r.ings[k]>0),g=affected.reduce((a,r)=>a+Math.round(r.ings[k]*days),0);if(!g)continue;let original=affected.map(r=>Math.round(r.ings[k]*days)),limit=k==='che'||k==='par'?1.85:1.40,lower=k==='che'||k==='par'?.60:.72;let options=packSolutions(k,g).filter(x=>x.grams>=g*lower&&x.grams<=g*limit+1);let best=null;for(let {grams,packs} of options){let left=grams,alloc=original.map((v,i)=>{let n=i===original.length-1?left:Math.round(grams*v/g);left-=n;return n});if(alloc.some((n,i)=>n<=0||(k==='che'&&n/days>Math.max(50,original[i]/days))||(k==='par'&&n/days>Math.max(35,original[i]/days))))continue;affected.forEach((r,i)=>r.ings[k]=alloc[i]/days);let m=rowMacros(rows),lc=loss(m),calOK=Math.abs(m.k-S.target.k)<=Math.max(140,Math.abs(initial.k-S.target.k)+75),proteinOK=Math.abs(m.p-S.target.p)<=Math.max(18,Math.abs(initial.p-S.target.p)+8);let score=Math.abs(grams-g)/Math.max(g,1)+.26*lc+packs.length*.012;if(calOK&&proteinOK&&lc<=baseCost+1.15&&(!best||score<best.score))best={alloc,score};affected.forEach((r,i)=>r.ings[k]=original[i]/days)}if(best)affected.forEach((r,i)=>r.ings[k]=best.alloc[i]/days)}return balanceDailyRows(rows,days)}
 function slotMacro(c,slot,days=c.days){let row=plannedRows(c,days).find(r=>r.slot===slot);return total(row?.ings||{})}
 function packLabel(packs){let grouped={};for(let g of packs)grouped[g]=(grouped[g]||0)+1;return Object.entries(grouped).map(([g,n])=>n+' × '+g+' g').join(' + ')}
 function nutritionPanel(m){return `<div class="nutrition-panel"><div><span class="muted">Nutriční hodnoty na 1 porci</span>${macro(m)}</div></div>`}
