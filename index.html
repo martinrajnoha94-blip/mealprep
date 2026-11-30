@@ -46,18 +46,20 @@ function balanceDailyRows(rows,days){
   const available=rowMacros(adjustable);
   const target=S.target;
   const factor=Math.min(1,...keys.filter(key=>available[key]>0).map(key=>Math.max(0,target[key]-fixed[key])/available[key]));
-  if(factor>=1||factor<=0)return rows;
+  if(factor<=0)return rows;
   const ingredients=[];
   for(const row of adjustable){
     for(const [id,grams] of Object.entries(row.ings)){
       row.ings[id]=Math.floor(grams*factor*days+1e-8)/days;
-      ingredients.push({row,id,limit:Math.ceil(grams*1.5*days)/days,unit:total({[id]:1})});
+      // A skyr sauce can supply lean protein without increasing the fat in the meat.
+      const upper=id==='sky'?Math.max(grams,Math.min(300,grams*2.5)):grams*1.5;
+      ingredients.push({row,id,limit:Math.ceil(upper*days)/days,unit:total({[id]:1})});
     }
   }
   let current=rowMacros(rows);
   // Adjust ingredient proportions before enforcing the caps again.
   const weights={k:1/210**2,p:1/22**2,c:1/45**2,f:1/22**2};
-  for(let pass=0;pass<16;pass++){
+  for(let pass=0;pass<40;pass++){
     let changed=false;
     for(const {row,id,limit,unit} of ingredients){
       const slope=keys.reduce((v,k)=>v+weights[k]*unit[k]*(target[k]-current[k]),0);
